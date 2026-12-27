@@ -1,0 +1,98 @@
+// Everything LexusScan knows about the car: what it may ask, how to read the answers, and how sure we are.
+// To add or correct a reading, edit this file. Nothing else needs to change.
+(function (root) {
+  const F = c => c * 1.8 + 32, PSI = 0.145038, MI = 0.621371;
+  const w = (d, i = 0) => d[i] * 256 + d[i + 1];
+  const pct = d => d[0] * 100 / 255, trim = d => (d[0] - 128) * 100 / 128, temp = d => F(d[0] - 40);
+  const cat = d => F(w(d) / 10 - 40), lambda = d => w(d) / 32768;
+
+  // Standard OBD2 readings, the same on every car. [request, id, name, unit, decimals, group, seconds between reads, bytes, decode, source]
+  const STANDARD = [
+    ['010C', 'rpm', 'Engine speed', 'rpm', 0, 'Engine', 0.5, 2, d => w(d) / 4],
+    ['010D', 'speed', 'Vehicle speed', 'mph', 0, 'Engine', 0.5, 1, d => d[0] * MI],
+    ['0104', 'load', 'Engine load', '%', 0, 'Engine', 1.5, 1, pct],
+    ['0143', 'load_abs', 'Absolute load', '%', 1, 'Engine', 3, 2, d => w(d) * 100 / 255],
+    ['010E', 'timing', 'Ignition timing', '°', 1, 'Engine', 1.5, 1, d => d[0] / 2 - 64],
+    ['011F', 'run_time', 'Time since start', 's', 0, 'Engine', 10, 2, d => w(d)],
+    ['0162', 'torque', 'Actual torque', '%', 0, 'Engine', 1.5, 1, d => d[0] - 125, 'Percent of the reference torque'],
+    ['018E', 'friction', 'Engine friction', '%', 0, 'Engine', 10, 1, d => d[0] - 125, 'Torque the engine uses to turn itself'],
+    ['0163', 'torque_ref', 'Reference torque', 'lb-ft', 0, 'Engine', 60, 2, d => w(d) * 0.737562, 'A fixed number stored in the engine computer. An IS 500 stores 667 N·m, which is 492 lb-ft'],
+    ['0105', 'coolant', 'Coolant temp', '°F', 0, 'Temperatures', 3, 1, temp],
+    ['010F', 'intake', 'Intake air temp', '°F', 0, 'Temperatures', 5, 1, temp],
+    ['0146', 'outside', 'Outside air temp', '°F', 0, 'Temperatures', 30, 1, temp],
+    ['013C', 'cat11', 'Catalyst temp, bank 1 front', '°F', 0, 'Temperatures', 5, 2, cat],
+    ['013D', 'cat21', 'Catalyst temp, bank 2 front', '°F', 0, 'Temperatures', 5, 2, cat],
+    ['013E', 'cat12', 'Catalyst temp, bank 1 rear', '°F', 0, 'Temperatures', 5, 2, cat],
+    ['013F', 'cat22', 'Catalyst temp, bank 2 rear', '°F', 0, 'Temperatures', 5, 2, cat],
+    ['0103', 'fuel_mode', 'Fuel control', '', 0, 'Fuel', 5, 2, d => d[0], 'Closed loop means the engine is correcting its fuel from the oxygen sensors'],
+    ['0106', 'stft1', 'Short fuel trim, bank 1', '%', 1, 'Fuel', 1.5, 1, trim],
+    ['0107', 'ltft1', 'Long fuel trim, bank 1', '%', 1, 'Fuel', 5, 1, trim],
+    ['0108', 'stft2', 'Short fuel trim, bank 2', '%', 1, 'Fuel', 1.5, 1, trim],
+    ['0109', 'ltft2', 'Long fuel trim, bank 2', '%', 1, 'Fuel', 5, 1, trim],
+    ['0123', 'rail', 'Fuel rail pressure', 'psi', 0, 'Fuel', 1.5, 2, d => w(d) * 10 * PSI],
+    ['0144', 'lambda_cmd', 'Commanded air/fuel', 'λ', 2, 'Fuel', 3, 2, lambda],
+    ['012F', 'fuel_level', 'Fuel level', '%', 0, 'Fuel', 30, 1, pct],
+    ['019D', 'fuel_rate', 'Fuel use', 'g/s', 2, 'Fuel', 3, 4, d => w(d) / 50],
+    ['0110', 'maf', 'Air flow', 'g/s', 1, 'Air and throttle', 1, 2, d => w(d) / 100],
+    ['0111', 'throttle', 'Throttle', '%', 0, 'Air and throttle', 1, 1, pct],
+    ['0145', 'throttle_rel', 'Relative throttle', '%', 0, 'Air and throttle', 3, 1, pct],
+    ['0147', 'throttle_b', 'Throttle sensor B', '%', 0, 'Air and throttle', 3, 1, pct],
+    ['014C', 'throttle_cmd', 'Commanded throttle', '%', 0, 'Air and throttle', 3, 1, pct],
+    ['0149', 'pedal_d', 'Gas pedal sensor D', '%', 0, 'Air and throttle', 3, 1, pct],
+    ['014A', 'pedal_e', 'Gas pedal sensor E', '%', 0, 'Air and throttle', 3, 1, pct],
+    ['0133', 'baro', 'Outside air pressure', 'kPa', 0, 'Air and throttle', 30, 1, d => d[0]],
+    ['0134', 'afr1', 'Front air/fuel sensor, bank 1', 'λ', 2, 'Oxygen sensors', 2, 4, lambda],
+    ['0138', 'afr2', 'Front air/fuel sensor, bank 2', 'λ', 2, 'Oxygen sensors', 2, 4, lambda],
+    ['0124', 'afrv1', 'Front air/fuel sensor, bank 1 (by voltage)', 'λ', 2, 'Oxygen sensors', 4, 4, lambda],
+    ['0128', 'afrv2', 'Front air/fuel sensor, bank 2 (by voltage)', 'λ', 2, 'Oxygen sensors', 4, 4, lambda],
+    ['0115', 'o2b1', 'Rear oxygen sensor, bank 1', 'V', 2, 'Oxygen sensors', 2, 2, d => d[0] / 200],
+    ['0119', 'o2b2', 'Rear oxygen sensor, bank 2', 'V', 2, 'Oxygen sensors', 2, 2, d => d[0] / 200],
+    ['0142', 'volts', 'Voltage at the engine computer', 'V', 2, 'Electrical', 1.5, 2, d => w(d) / 1000],
+    ['012E', 'purge', 'Fuel vapor purge', '%', 0, 'Emissions', 5, 1, pct],
+    ['0153', 'tank', 'Fuel tank vapor pressure', 'kPa', 1, 'Emissions', 10, 2, d => w(d) / 200],
+    ['019E', 'exhaust', 'Exhaust flow', 'kg/h', 1, 'Emissions', 3, 2, d => w(d) / 5],
+    ['0121', 'mil_miles', 'Miles with check engine light on', 'mi', 0, 'Emissions', 60, 2, d => w(d) * MI],
+    ['0131', 'clear_miles', 'Miles since codes were cleared', 'mi', 0, 'Emissions', 60, 2, d => w(d) * MI],
+    ['014E', 'clear_time', 'Engine hours since codes were cleared', 'h', 1, 'Emissions', 60, 2, d => w(d) / 60],
+    ['0130', 'warmups', 'Warm-ups since codes were cleared', '', 0, 'Emissions', 60, 1, d => d[0]],
+    ['01A6', 'odometer', 'Odometer', 'mi', 0, 'Emissions', 60, 4, d => (d[0] * 16777216 + d[1] * 65536 + w(d, 2)) / 10 * MI],
+  ].map(([request, id, name, unit, decimals, group, every, bytes, decode, source]) => ({ request, id, name, unit, decimals, group, every: every * 1000, bytes, decode, source: source || 'Standard OBD2 reading' }));
+
+  const FUEL_MODE = { 0: 'Off', 1: 'Open loop', 2: 'Closed loop', 4: 'Open loop, load', 8: 'Open loop, fault', 16: 'Closed loop, fault' };
+
+
+  // Lexus-only reads. "approved" is Ken's OK, given in the project chat and then set here. Until it is true, the scanner code
+  // refuses to send the request. "logged" is what the public log holds.
+  const range = (n, a, b) => n >= a && n <= b;
+  const TRIALS = [
+    { id: 'engine_id', address: '7E0', request: '21C1', bytes: 21, name: 'Engine and chassis name', why: 'Proves which engine this is, straight from its own computer.',
+      check: 'Should say USE30, 2URGSE and 8 cylinders.', logged: 'USE30 2URGSE, 8 cylinders',
+      read: d => { const t = String.fromCharCode(...d.slice(0, 13).map(c => c > 32 && c < 127 ? c : 32)); return [{ name: 'Chassis and engine', value: t.replace('#', '').replace(/\s+/g, ' ').trim() }, { name: 'Cylinders', value: d[13], bad: d[13] !== 8 }]; } },
+    { id: 'trans_temp', address: '7E1', request: '2182', bytes: 4, name: 'Transmission fluid temperature', why: 'The Maddox can show this once. This records it live, for a whole drive.',
+      check: 'Compare with the Maddox service check, taken a minute apart.', logged: '55 to 223 °F',
+      read: d => [{ name: 'Transmission fluid', value: F(w(d) / 256 - 40), unit: '°F', decimals: 1, bad: !range(F(w(d) / 256 - 40), -40, 300) }] },
+    { id: 'oil_temp', address: '7E0', request: '2151', bytes: 33, name: 'Engine oil temperature', why: 'Not on the Maddox list. Shows when the V8 is warm enough to be driven hard.',
+      check: 'After a night parked it should match the outside air. It then warms more slowly than the coolant.', logged: '54 to 207 °F',
+      read: d => [{ name: 'Engine oil', value: F(d[9] - 40), unit: '°F', decimals: 0, bad: !range(d[9] - 40, -39, 150) }] },
+    { id: 'knock', address: '7E0', request: '2137', bytes: 19, name: 'Knock learning and battery history', why: 'Shows whether the engine has learned to back off its timing, which can be an early sign of poor fuel or carbon. It also shows how far the car has gone since its battery was last disconnected.',
+      check: 'Start temperatures should match the outside air after a night parked. The rest has no check yet.', logged: 'a learned value of 19.9 to 24.6°',
+      read: d => [{ name: 'Knock learned value', value: w(d, 2) / 32 - 1024, unit: '°', decimals: 1, bad: !range(w(d, 2) / 32 - 1024, 0, 40) },
+        { name: 'Coolant at last start', value: F(d[0] * 531 / 850 - 40), unit: '°F', decimals: 0 }, { name: 'Air at last start', value: F(d[1] * 0.625 - 40), unit: '°F', decimals: 0 },
+        { name: 'Miles since battery was disconnected', value: w(d, 12) * MI, unit: 'mi', decimals: 0 }] },
+    { id: 'gear', address: '7E0', request: '2125', bytes: 10, name: 'Shift lever and brake pedal', why: 'Tells Park from a red light, so a recording can label itself.',
+      check: 'In Park it must say Park. Press the brake and only the brake line should change.', logged: 'Park, Neutral and Drive, with the brake on and off',
+      read: d => { const g = [['Park', 128], ['Reverse', 64], ['Neutral', 32], ['Drive', 16]].filter(x => d[3] & x[1]).map(x => x[0]); return [{ name: 'Lever', value: g.length === 1 ? g[0] : 'Unclear', bad: g.length !== 1 }, { name: 'Brake pedal', value: d[0] & 4 ? 'Pressed' : 'Released' }]; } },
+  ].map(t => ({ approved: false, ...t }));
+
+  // Seen on the logged IS 500 cars, but the black scanner needs an extra setting to hear these computers. There is no code to send them yet.
+  const LATER = [
+    { name: 'Tire pressure and temperature, each wheel', why: 'The Maddox gave N/A for all four.', request: '22 1005 and 22 1004 at 750, sub-address 2A', logged: '33 to 35 psi and 70 to 77 °F in a 2024 IS log' },
+    { name: 'Distance since the oil change reminder was reset', why: 'Service history the Maddox does not show.', request: '21 41 at 7C0', logged: '300 to 2,700 miles' },
+    { name: 'Fuel in gallons', why: 'Finer than the percent reading.', request: '21 29 at 7C0', logged: '7.5 to 11.8 gallons' },
+    { name: 'Cabin temperature and A/C refrigerant pressure', why: 'Shows whether the air conditioning is charged and cooling.', request: '21 21 and 21 53 at 7C4', logged: '76 to 77 °F and 647 to 735 kPa' },
+    { name: 'Brake master cylinder temperature', why: 'Useful after hard braking.', request: '22 1006 at 7B0', logged: '79 to 102 °F' },
+  ];
+
+  root.VEHICLE = { name: '2024 Lexus IS 500', engine: '5.0L V8 (2UR-GSE), 8-speed automatic', referenceTorque: 667, STANDARD, FUEL_MODE, TRIALS, LATER,
+    source: { name: 'OBDb Lexus-IS', url: 'https://github.com/OBDb/Lexus-IS', license: 'CC BY-SA 4.0' } };
+})(typeof window === 'undefined' ? globalThis : window);
