@@ -130,10 +130,11 @@
     const pick = (key, i) => { const s = el('select', { 'aria-label': key === 'a' ? 'First scan' : 'Second scan', onchange: e => { S[key] = +e.target.value; draw(); } }, S.scans.map(x => el('option', { value: x.at }, (x.demo ? 'Demo: ' : '') + x.stateName + ', ' + time(x.at)))); s.value = S.scans.some(x => x.at === S[key]) ? S[key] : S.scans[i].at; return s; };
     const n = S.scans.length, a = pick('a', Math.max(0, n - 2)), b = pick('b', n - 1), get = s => S.scans.find(x => x.at === +s.value), A = get(a), B = get(b), list = SCANS.compare(A, B), same = A === B;
     const failed = B.tests.flatMap(t => t.list.filter(x => (x.value || x.min || x.max) && (x.value < x.min || x.value > x.max)).map(x => 'monitor ' + t.monitor.toString(16).toUpperCase() + ' test ' + x.test.toString(16).toUpperCase()));
+    const lost = B.tests.filter(t => t.cut || t.silent).length;
     const ran = B.tests.reduce((k, t) => k + t.list.filter(x => x.value || x.min || x.max).length, 0);
     const mis = B.tests.filter(t => t.monitor >= 0xA2 && t.monitor <= 0xA9).map(t => [t.monitor - 0xA1, t.list.find(x => x.test === 0x0C)]);
     return [el('h2', {}, same ? 'Results' : 'What changed'), el('.row', {}, a, b), A.demo !== B.demo && el('p.tag.warn', {}, 'One of these is the demo car, so this comparison means nothing.'),
-      el('p', {}, same ? list.length + ' readings.' : list.filter(x => x.changed).length + ' of ' + list.length + ' readings changed.', ' Self-tests: ' + ran + ' have run, ' + (failed.length ? 'outside their limits: ' + failed.join(', ') : 'all inside the car’s own limits') + '.'),
+      el('p', {}, same ? list.length + ' readings.' : list.filter(x => x.changed).length + ' of ' + list.length + ' readings changed.', ' Self-tests: ' + ran + ' have run, ' + (failed.length ? 'outside their limits: ' + failed.join(', ') : 'all inside the car’s own limits') + '.', lost > 0 && ' ' + lost + ' more were cut short or didn’t answer, so those are unknown.'),
       mis.length > 0 && el('p', {}, 'Misfires last trip: ' + mis.map(([c, x]) => 'cylinder ' + c + ': ' + (x ? x.value : 'unknown')).join(', ') + '.'),
       codeTable(B.codes),
       el('.wide', {}, el('table', {}, el('thead', {}, el('tr', {}, (same ? ['Reading', 'Value'] : ['Reading', 'First', 'Second']).map(h => el('th', {}, h)))), el('tbody', {}, list.map(x => el('tr', { style: same || x.changed ? '' : 'color:var(--dim)' }, el('td', {}, x.name), !same && el('td.num', {}, x.before), el('td.num', {}, x.after)))))),

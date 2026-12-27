@@ -23,7 +23,7 @@
     const size = all.find(l => /^[0-9A-F]{3}$/.test(l)), frames = all.filter(l => /^[0-9A-F]:([0-9A-F]{2})+$/.test(l));
     if (size && frames.length) {
       const n = parseInt(size, 16), b = split(frames.map(f => f.slice(2)).join(''));
-      return { bytes: b.slice(0, n), cut: b.length < n || n === 27 }; // the black clone prints 27 when the answer is longer
+      return { bytes: n === 27 ? b : b.slice(0, n), cut: b.length < n || n === 27 }; // the black clone says 27 when the answer is longer, so keep all it printed
     }
     const one = all.find(l => /^([0-9A-F]{2})+$/.test(l));
     return { bytes: one ? split(one) : [], cut: false };
@@ -141,7 +141,7 @@
       const real = monitors.filter(m => m % 32);
       for (const [i, m] of real.entries()) {
         progress(i, real.length);
-        try { const r = await this.ask('7E0', '06' + m.toString(16).toUpperCase().padStart(2, '0'), 5000), list = selfTests(r.bytes, m); out.push({ monitor: m, list, cut: r.cut, silent: !list.length }); }
+        try { const r = await this.ask('7E0', '06' + m.toString(16).toUpperCase().padStart(2, '0'), 5000), list = selfTests(r.bytes, m); out.push({ monitor: m, list, cut: r.cut && (r.bytes.length < 28 || r.bytes[1 + list.length * 9] === m), silent: !list.length }); }
         catch (e) { if (this.lost) throw e; out.push({ monitor: m, list: [], silent: true }); }
       }
       return out;
