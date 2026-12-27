@@ -6,7 +6,14 @@
   const S = { scanner: null, demo: false, has: new Set(), now: {}, codes: null, busy: null, scans: [], trials: {}, rec: null, polling: false };
   const time = t => new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   const say = (text, info) => { const n = $('#notice'); n.textContent = text || ''; n.className = info ? 'info' : ''; n.hidden = !text; };
-  const need = () => el('.row', {}, el('button.go', { onclick: () => connect(false) }, 'Connect the black scanner'), el('button', { onclick: () => connect(true) }, 'Try the demo car'));
+  const need = () => el('.row', {}, el('button.go', { onclick: () => connect(false) }, 'Connect the black scanner'), el('button', { onclick: () => connect(true) }, 'Try the demo car'), missing());
+  const chrome = () => /Android/.test(navigator.userAgent) && el('p', {}, el('a', { href: 'intent://' + location.host + location.pathname + '#Intent;scheme=https;package=com.android.chrome;end' }, 'Open this page in Chrome'));
+  const missing = () => el('details.scan.help', {}, el('summary', {}, el('b', {}, 'Scanner not in the list?')), el('ol', {}, [
+    'Open KDT and tap Disconnect. The scanner talks to one app at a time and hides from the others, and KDT reconnects by itself when it opens.',
+    'Unplug the scanner for 10 seconds, then plug it back in. Its light should come on.',
+    'Turn Bluetooth on, but don’t pair the scanner in the phone’s Bluetooth settings.',
+    'On the phone, open Settings, Apps, Chrome, Permissions, and allow Nearby devices. On Android 11 or older, allow Location and turn it on.',
+    'Come back here in Chrome and tap Connect. Wait 15 seconds for the list to fill. It should have the same name KDT shows.'].map(x => el('li', {}, x))), chrome());
 
   // ---------- saved data: scans and recordings, in this browser only ----------
   const db = new Promise((ok, bad) => { const r = indexedDB.open('lexusscan', 1); r.onupgradeneeded = () => { r.result.createObjectStore('scans', { keyPath: 'at' }); r.result.createObjectStore('recordings', { keyPath: 'at' }); r.result.createObjectStore('parts', { autoIncrement: true }).createIndex('rec', 'rec'); }; r.onsuccess = () => ok(r.result); r.onerror = () => bad(r.error); });
@@ -39,7 +46,7 @@
       const t = S.has.has('0163') ? await sc.ask('7E0', '0163') : null;
       if (t && t.bytes[0] === 0x41 && t.bytes.length >= 4) { const nm = t.bytes[2] * 256 + t.bytes[3]; if (nm !== V.referenceTorque) say('This may not be the Lexus. It stores a reference torque of ' + nm + ' N·m, and an IS 500 stores ' + V.referenceTorque + '.'); }
       status(demo ? 'Demo car, made-up numbers' : 'Connected, recording'); poll();
-    } catch (e) { link.onClose = null; link.close(); S.scanner = null; if (e.name !== 'NotFoundError') say(e.message); status('Not connected'); }
+    } catch (e) { link.onClose = null; link.close(); S.scanner = null; S.connecting = false; say(e.message); status('Not connected'); } // the flag goes first, or the Connect button stays dead
     S.connecting = false; draw();
   }
   function drop() { keep(); S.rec = null; S.scanner = null; S.busy = null; S.lock && S.lock.release().catch(() => {}); status('Not connected'); draw(); }
@@ -103,7 +110,9 @@
     codes() {
       const c = S.codes;
       return [el('h1', {}, 'Codes'), el('p', {}, 'The black scanner reads engine and transmission codes. ABS, airbag, tire and body codes still need the Maddox. Nothing here can clear a code.'), !S.scanner ? need() : el('.row', {}, el('button.go', { disabled: !!S.busy, onclick: () => exclusive('codes', async sc => { S.codes = await sc.codes(); }) }, S.busy === 'codes' ? 'Reading' : 'Read codes')),
-        c && codeTable(c)];
+        c && codeTable(c), c && known(c),
+        el('h2', {}, 'Known for this model'), el('p.dim', {}, 'From published bulletins. A bulletin covers a model. It doesn’t mean this car has the problem.'),
+        el('ul.list', {}, V.KNOWN.map(k => el('li', {}, el('b', {}, k.name), el('span.tag.dim', {}, k.codes.join(', ') || 'No code'), el('p', {}, k.text + ' ', el('a', { href: k.url }, 'Source'), '.'))))];
     },
     more() {
       const have = id => S.has.has(byId[id].request);
@@ -124,6 +133,7 @@
     },
   };
   const outcome = r => ({ silent: 'No answer. That means unknown, not broken.', refused: 'The car said no: ' + r.reason + '.', odd: 'It answered, but not in the expected form. Raw: ' + r.hex })[r.state] || (r.state === 'doubt' ? 'It answered, but this doesn’t look right, so don’t trust it: ' : 'Answered: ') + r.rows.map(x => x.name + ' ' + (typeof x.value === 'number' ? x.value.toFixed(x.decimals || 0) : x.value) + (x.unit ? ' ' + x.unit : '')).join(', ') + '.' + (r.cut ? ' The scanner cut off the end of the reply.' : '');
+  const known = c => { const got = Object.values(c).flatMap(k => Object.values(k).flatMap(x => x ? x.list : [])); return V.KNOWN.filter(k => k.codes.some(x => got.includes(x))).map(k => el('p.tag.warn', {}, 'This matches bulletin ' + k.id + '. Show it to the dealer before any work.')); };
   const codeTable = c => el('.wide', {}, el('table', {}, el('thead', {}, el('tr', {}, ['Computer', 'Stored', 'Pending', 'Permanent'].map(h => el('th', {}, h)))), el('tbody', {}, Object.entries(c).map(([n, k]) => el('tr', {}, el('td', {}, n), ['Stored', 'Pending', 'Permanent'].map(x => el('td', {}, !k[x] ? 'No answer (unknown)' : (k[x].list.join(', ') || 'None') + (k[x].cut ? ' (list cut short)' : ''))))))));
 
   function results() {
@@ -171,4 +181,5 @@
   document.addEventListener('visibilitychange', async () => { if (!document.hidden && S.scanner) try { S.lock = await navigator.wakeLock.request('screen'); } catch (e) {} });
   store('scans', 'readonly', s => s.getAll()).then(x => { S.scans = x; draw(); }).catch(() => say('This browser won’t save scans or recordings here. A private window can cause that.'));
   draw();
+  if (!navigator.bluetooth) say(SCAN.NO_BLUETOOTH);
 })();

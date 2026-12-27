@@ -164,13 +164,24 @@
 
   // Bluetooth LE. Works in Chrome on Android, Mac and Windows, on a secure (https) address.
   const SERVICES = [0xfff0, 0xffe0, 0x18f0, 0xffb0, 0xae30, 0xfee7, 'e7810a71-73ae-499d-8c15-faa9aef0c3f2', '49535343-fe7d-4ae5-8fa9-9fafd205e455', '6e400001-b5a3-f393-e0a9-e50e24dcca9e'];
+  const NO_BLUETOOTH = 'This browser can’t use Bluetooth. Open this page in the Chrome app on Android, or in Chrome on a Mac. iPhones can’t do it.';
+  /** Browsers report several different problems under the same error name. Each one needs its own next step on screen. */
+  function whyNot(e, picked) {
+    const m = String(e && e.message || e);
+    if (picked) return e.name === 'NotFoundError' ? 'Connected, but this device has no scanner channel. Pick a different one from the list.' : 'Found the scanner, but it wouldn’t connect. Unplug it for 10 seconds, plug it back in, and try again. (' + m + ')';
+    if (/adapter/i.test(m)) return 'Bluetooth looks turned off. Turn it on, then tap Connect again.';
+    if (/globally disabled|permissions? policy|permission/i.test(m) || e.name === 'SecurityError' || e.name === 'NotAllowedError') return 'Bluetooth is blocked for this page. Allow Nearby devices for Chrome in your phone’s settings, then try again. (' + m + ')';
+    if (e.name === 'NotFoundError') return 'No scanner was picked. If it wasn’t in the list, open “Scanner not in the list?” below.';
+    return m;
+  }
   class Bluetooth {
     async open() {
-      if (!navigator.bluetooth) throw new Error('This browser can’t use Bluetooth. Open the site in the Chrome app on Android, or Chrome on your Mac.');
-      this.device = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: SERVICES });
+      if (!navigator.bluetooth) throw new Error(NO_BLUETOOTH);
+      try { this.device = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: SERVICES }); } catch (e) { throw new Error(whyNot(e, false)); }
+      let services;
+      try { services = await (await this.join()).getPrimaryServices(); } catch (e) { throw new Error(whyNot(e, true)); }
       this.device.addEventListener('gattserverdisconnected', () => this.onClose && this.onClose());
-      const server = await this.device.gatt.connect();
-      for (const s of await server.getPrimaryServices()) {
+      for (const s of services) {
         const cs = await s.getCharacteristics(), rx = cs.find(c => c.properties.notify || c.properties.indicate), tx = cs.find(c => c.properties.write || c.properties.writeWithoutResponse);
         if (rx && tx) { this.rx = rx; this.tx = tx; break; }
       }
@@ -178,6 +189,11 @@
       const text = new TextDecoder();
       this.rx.addEventListener('characteristicvaluechanged', e => this.onData && this.onData(text.decode(e.target.value)));
       await this.rx.startNotifications(); await sleep(300);
+    }
+    /** The first try often fails on Android, so this tries twice. A try that hangs is dropped after 15 seconds. */
+    async join() {
+      const once = () => { let timer; return Promise.race([this.device.gatt.connect(), new Promise((_, no) => { timer = setTimeout(() => no(new Error('no answer in 15 seconds')), 15000); })]).finally(() => clearTimeout(timer)); };
+      try { return await once(); } catch (e) { this.device.gatt.disconnect(); await sleep(800); return once(); }
     }
     async write(s) {
       const b = new TextEncoder().encode(s);
@@ -192,7 +208,7 @@
   }
 
   // Pretend car. Standard readings are made up. The Lexus-only replies are ones logged from other IS cars (OBDb, CC BY-SA 4.0).
-  const LOGGED = { '7E0 21C1': '61C1555345333023203255524753450880417A0100', '7E1 2182': '61825C80', '7E0 2151': '6151000002AE0103FF804973734444081E181401E300167EA38D938193804C0000', '7E0 2137': '61376968827D7FA07FA807AD006F2917008400', '7E0 2125': '61250000008000020400' };
+  const LOGGED = { '7E0 21C1': '61C1555345333023203255524753450880417A0100', '7E1 2182': '61825C80', '7E0 2151': '6151000002AE0103FF804973734444081E181401E300167EA38D938193804C0000', '7E0 2137': '61376968827D7FA07FA807AD006F2917008400', '7E0 2125': '61250000008000020400', '7E0 2145': '614501000000000001000000000102380000AE0080' };
   class Demo {
     constructor() { this.start = Date.now(); this.running = true; }
     async open() {}
@@ -233,5 +249,5 @@
     }
   }
 
-  root.SCAN = { Guard, Scanner, Bluetooth, Demo, parse, codes, selfTests, sleep };
+  root.SCAN = { NO_BLUETOOTH, whyNot, Guard, Scanner, Bluetooth, Demo, parse, codes, selfTests, sleep };
 })(typeof window === 'undefined' ? globalThis : window);

@@ -71,17 +71,22 @@
     { id: 'trans_temp', address: '7E1', request: '2182', bytes: 4, name: 'Transmission fluid temperature', why: 'The Maddox can show this once. This records it live, for a whole drive.',
       check: 'Compare with the Maddox service check, taken a minute apart.', logged: '55 to 223 °F',
       read: d => [{ name: 'Transmission fluid', value: F(w(d) / 256 - 40), unit: '°F', decimals: 1, bad: !range(F(w(d) / 256 - 40), -40, 300) }] },
-    { id: 'oil_temp', address: '7E0', request: '2151', bytes: 33, name: 'Engine oil temperature', why: 'Not on the Maddox list. Shows when the V8 is warm enough to be driven hard.',
+    { id: 'oil_temp', address: '7E0', request: '2151', bytes: 33, name: 'Engine oil temperature', why: 'Not on the Maddox list. Shows when the V8 is warm enough to be driven hard. The same reply holds the cam timing oil temperature.',
       check: 'After a night parked it should match the outside air. It then warms more slowly than the coolant.', logged: '54 to 207 °F',
-      read: d => [{ name: 'Engine oil', value: F(d[9] - 40), unit: '°F', decimals: 0, bad: !range(d[9] - 40, -39, 150) }] },
+      read: d => [{ name: 'Engine oil', value: F(d[9] - 40), unit: '°F', decimals: 0, bad: !range(d[9] - 40, -39, 150) }, { name: 'Cam timing oil', value: F(d[7] - 40), unit: '°F', decimals: 0, bad: !range(d[7] - 40, -39, 150) }] },
     { id: 'knock', address: '7E0', request: '2137', bytes: 19, name: 'Knock learning and battery history', why: 'Shows whether the engine has learned to back off its timing, which can be an early sign of poor fuel or carbon. It also shows how far the car has gone since its battery was last disconnected.',
       check: 'Start temperatures should match the outside air after a night parked. The rest has no check yet.', logged: 'a learned value of 19.9 to 24.6°',
       read: d => [{ name: 'Knock learned value', value: w(d, 2) / 32 - 1024, unit: '°', decimals: 1, bad: !range(w(d, 2) / 32 - 1024, 0, 40) },
+        { name: 'Knock correction right now', value: w(d, 6) * 2048 / 65535 - 1024, unit: '°', decimals: 1, bad: !range(w(d, 6) * 2048 / 65535 - 1024, -20, 5) },
         { name: 'Coolant at last start', value: F(d[0] * 531 / 850 - 40), unit: '°F', decimals: 0 }, { name: 'Air at last start', value: F(d[1] * 0.625 - 40), unit: '°F', decimals: 0 },
         { name: 'Miles since battery was disconnected', value: w(d, 12) * MI, unit: 'mi', decimals: 0 }] },
     { id: 'gear', address: '7E0', request: '2125', bytes: 10, name: 'Shift lever and brake pedal', why: 'Tells Park from a red light, so a recording can label itself.',
       check: 'In Park it must say Park. Press the brake and only the brake line should change.', logged: 'Park, Neutral and Drive, with the brake on and off',
       read: d => { const g = [['Park', 128], ['Reverse', 64], ['Neutral', 32], ['Drive', 16]].filter(x => d[3] & x[1]).map(x => x[0]); return [{ name: 'Lever', value: g.length === 1 ? g[0] : 'Unclear', bad: g.length !== 1 }, { name: 'Brake pedal', value: d[0] & 4 ? 'Pressed' : 'Released' }]; } },
+    // The published layout has four cylinders. The V8's reply is longer. Eight slots and then a total fit two logged replies, but the cylinder order is not proven.
+    { id: 'misfires', address: '7E0', request: '2145', bytes: 19, name: 'Misfires, all eight cylinders', why: 'The black scanner can cut the standard misfire test short, which leaves some cylinders unknown. This reply is short enough to fit whole.',
+      check: 'Compare with the standard misfire test for the cylinders that did come through. The cylinder order is our own reading of the log, so it is a guess until then.', logged: '0 for most cylinders and a total of 0 to 3',
+      read: d => [...[...d.slice(3, 11)].map((n, i) => ({ name: 'Cylinder ' + (i + 1), value: n })), { name: 'Total', value: d[11] }] },
   ].map(t => ({ approved: false, ...t }));
 
   // Seen on the logged IS 500 cars, but the black scanner needs an extra setting to hear these computers. There is no code to send them yet.
@@ -93,6 +98,11 @@
     { name: 'Brake master cylinder temperature', why: 'Useful after hard braking.', request: '22 1006 at 7B0', logged: '79 to 102 °F' },
   ];
 
-  root.VEHICLE = { name: '2024 Lexus IS 500', engine: '5.0L V8 (2UR-GSE), 8-speed automatic', referenceTorque: 667, STANDARD, FUEL_MODE, TRIALS, LATER,
+  // Published service bulletins for this model. Not findings about any one car.
+  const KNOWN = [
+    { id: 'L-SB-0032-25', name: 'Throttle body and vent hoses updated', codes: ['P0505', 'P2111'], text: 'Covers some 2022 to 2025 IS 500 cars. The check engine light may come on. Lexus changed the throttle body and two hoses.', url: 'https://www.vehicleservicepros.com/tsbs/article/55421226/mitchell-1-lexus-2ur-gse-p0505-and-p2111-throttle-body-update' },
+  ];
+
+  root.VEHICLE = { KNOWN, name: '2024 Lexus IS 500', engine: '5.0L V8 (2UR-GSE), 8-speed automatic', referenceTorque: 667, STANDARD, FUEL_MODE, TRIALS, LATER,
     source: { name: 'OBDb Lexus-IS', url: 'https://github.com/OBDb/Lexus-IS', license: 'CC BY-SA 4.0' } };
 })(typeof window === 'undefined' ? globalThis : window);
