@@ -80,7 +80,7 @@
         el('h2', {}, 'Where we are'), el('ul.list', {},
           step('Scan every system with the Maddox', 'The Maddox knows how to reach all the modules. The black scanner doesn’t.', FIRST ? 'Done' : 'Kept private'),
           step('Mass scan with the black scanner', 'Everything the engine computer lists, with the key on, just started and at warm idle.', done('off') && done('warm') ? 'Done' : 'Next'),
-          step('Lexus-only reads', V.TRIALS.length + ' requests that answered on a logged IS 500. Each one waits for Ken’s OK.', approved ? 'Approved' : 'Needs your OK'),
+          step('Lexus-only reads', V.TRIALS.length + ' requests that answered on logged 2023 to 2025 IS cars. Each one waits for Ken’s OK.', approved ? 'Approved' : 'Needs your OK'),
           step('Record a normal drive', 'Standard readings only. Start it parked and leave the phone alone.', 'Later'),
           step('Give KDT a Lexus button', 'Only with readings proven on this car.', 'Later')),
         FIRST && [el('h2', {}, 'What the Maddox found'), el('p.dim', {}, FIRST.when + '. ' + FIRST.how + '.'),
@@ -132,7 +132,7 @@
       return [el('h1', {}, 'Logs'), el('p', {}, 'Saved in this browser only. Nothing is uploaded. Download a file and attach it in the Claude app. The VIN is never asked for.'), box];
     },
   };
-  const outcome = r => ({ silent: 'No answer. That means unknown, not broken.', refused: 'The car said no: ' + r.reason + '.', odd: 'It answered, but not in the expected form. Raw: ' + r.hex })[r.state] || (r.state === 'doubt' ? 'It answered, but this doesn’t look right, so don’t trust it: ' : 'Answered: ') + r.rows.map(x => x.name + ' ' + (typeof x.value === 'number' ? x.value.toFixed(x.decimals || 0) : x.value) + (x.unit ? ' ' + x.unit : '')).join(', ') + '.' + (r.cut ? ' The scanner cut off the end of the reply.' : '');
+  const outcome = r => ({ cut: 'The scanner only passed on ' + r.got + ' bytes of the reply, so no reading is shown. Raw: ' + r.hex + '.', silent: 'No answer. That means unknown, not broken.', refused: 'The car said no: ' + r.reason + '.', odd: 'It answered, but not in the expected form. Raw: ' + r.hex })[r.state] || (r.state === 'doubt' ? 'It answered, but this doesn’t look right, so don’t trust it: ' : 'Answered: ') + r.rows.map(x => x.name + ' ' + (typeof x.value === 'number' ? x.value.toFixed(x.decimals || 0) : x.value) + (x.unit ? ' ' + x.unit : '')).join(', ') + '.';
   const known = c => { const got = Object.values(c).flatMap(k => Object.values(k).flatMap(x => x ? x.list : [])); return V.KNOWN.filter(k => k.codes.some(x => got.includes(x))).map(k => el('p.tag.warn', {}, 'This matches bulletin ' + k.id + '. Show it to the dealer before any work.')); };
   const codeTable = c => el('.wide', {}, el('table', {}, el('thead', {}, el('tr', {}, ['Computer', 'Stored', 'Pending', 'Permanent'].map(h => el('th', {}, h)))), el('tbody', {}, Object.entries(c).map(([n, k]) => el('tr', {}, el('td', {}, n), ['Stored', 'Pending', 'Permanent'].map(x => el('td', {}, !k[x] ? 'No answer (unknown)' : (k[x].list.join(', ') || 'None') + (k[x].cut ? ' (list cut short)' : ''))))))));
 

@@ -33,13 +33,13 @@
       const def = known.get(request);
       let r; try { r = await scanner.ask('7E0', request); } catch (e) { if (scanner.lost) throw e; r = { bytes: [], silent: true }; }
       const ok = r.bytes[0] === 0x41, d = r.bytes.slice(2), hex = d.map(b => b.toString(16).toUpperCase().padStart(2, '0')).join(' ');
-      items.push({ request, id: def ? def.id : request, name: def ? def.name : 'Request ' + request, unit: def ? def.unit : '', decimals: def ? def.decimals : 0, group: def ? def.group : 'Not decoded yet', hex: ok ? hex : '', value: ok && def && d.length >= def.bytes ? def.decode(d) : null });
+      items.push({ request, id: def ? def.id : request, name: def ? def.name : 'Request ' + request, unit: def ? def.unit : '', decimals: def ? def.decimals : 0, group: def ? def.group : 'Not decoded yet', hex: ok ? hex : '', ...(r.cut && { cut: true }), value: ok && def && d.length >= def.bytes ? def.decode(d) : null });
     }
     for (const [i, t] of trials.entries()) {
       if (stop()) throw new Error('Scan stopped. Nothing was saved.');
       progress(t.name, list.length + i, total);
       const r = await scanner.trial(t);
-      if (!r.rows || !r.rows.length) items.push({ request: t.request, id: t.id, name: t.name, unit: '', decimals: 0, group: 'Lexus-only', hex: r.hex, value: null, note: r.state });
+      if (!r.rows || !r.rows.length) items.push({ request: t.request, id: t.id, name: t.name, unit: '', decimals: 0, group: 'Lexus-only', hex: r.hex, value: null, note: r.state, ...(r.cut && { cut: true }) });
       else r.rows.forEach((x, k) => items.push({ request: t.request, id: t.id + k, name: x.name, unit: x.unit || '', decimals: x.decimals || 0, group: 'Lexus-only', hex: k ? '' : r.hex, value: x.value, note: r.state }));
     }
     progress('Trouble codes', total, total);
@@ -48,7 +48,7 @@
     return { at, state: state.id, stateName: state.name, items, codes, tests };
   }
 
-  const show = x => x.value === null || x.value === undefined ? (x.hex || 'no answer') : typeof x.value === 'string' ? x.value : x.id === 'fuel_mode' ? root.VEHICLE.FUEL_MODE[x.value] || String(x.value) : x.value.toFixed(x.decimals) + (x.unit ? ' ' + x.unit : '');
+  const show = x => x.value === null || x.value === undefined ? (x.hex ? x.hex + (x.cut ? ' (incomplete)' : '') : 'no answer') : typeof x.value === 'string' ? x.value : x.id === 'fuel_mode' ? root.VEHICLE.FUEL_MODE[x.value] || String(x.value) : x.value.toFixed(x.decimals) + (x.unit ? ' ' + x.unit : '');
   /** Two scans side by side: what changed first, and by how much. */
   function compare(a, b) {
     const old = new Map(a.items.map(x => [x.id, x]));

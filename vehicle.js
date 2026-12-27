@@ -63,6 +63,7 @@
 
   // Lexus-only reads. "approved" is Ken's OK, given in the project chat and then set here. Until it is true, the scanner code
   // refuses to send the request. "logged" is what the public log holds.
+  // "bytes" is the length of the whole reply, counting the two that repeat the request.
   const range = (n, a, b) => n >= a && n <= b;
   const TRIALS = [
     { id: 'engine_id', address: '7E0', request: '21C1', bytes: 21, name: 'Engine and chassis name', why: 'Proves which engine this is, straight from its own computer.',
@@ -84,12 +85,12 @@
       check: 'In Park it must say Park. Press the brake and only the brake line should change.', logged: 'Park, Neutral and Drive, with the brake on and off',
       read: d => { const g = [['Park', 128], ['Reverse', 64], ['Neutral', 32], ['Drive', 16]].filter(x => d[3] & x[1]).map(x => x[0]); return [{ name: 'Lever', value: g.length === 1 ? g[0] : 'Unclear', bad: g.length !== 1 }, { name: 'Brake pedal', value: d[0] & 4 ? 'Pressed' : 'Released' }]; } },
     // The published layout has four cylinders. The V8's reply is longer. Eight slots and then a total fit two logged replies, but the cylinder order is not proven.
-    { id: 'misfires', address: '7E0', request: '2145', bytes: 19, name: 'Misfires, all eight cylinders', why: 'The black scanner can cut the standard misfire test short, which leaves some cylinders unknown. This reply is short enough to fit whole.',
-      check: 'Compare with the standard misfire test for the cylinders that did come through. The cylinder order is our own reading of the log, so it is a guess until then.', logged: '0 for most cylinders and a total of 0 to 3',
-      read: d => [...[...d.slice(3, 11)].map((n, i) => ({ name: 'Cylinder ' + (i + 1), value: n })), { name: 'Total', value: d[11] }] },
+    { id: 'misfires', address: '7E0', request: '2145', bytes: 21, name: 'Misfire counts, Lexus version', why: 'The black scanner can cut the standard misfire test short, which leaves some cylinders unknown. This reply is short enough to fit whole.',
+      check: 'Compare with the standard misfire test for the cylinders that did come through. Until that matches, nobody knows which slot is which cylinder.', logged: '0 in most slots and a total of 0 to 3',
+      read: d => [...[...d.slice(3, 11)].map((n, i) => ({ name: 'Slot ' + (i + 1), value: n })), { name: 'Likely total', value: d[11] }] },
   ].map(t => ({ approved: false, ...t }));
 
-  // Seen on the logged IS 500 cars, but the black scanner needs an extra setting to hear these computers. There is no code to send them yet.
+  // Seen on logged IS cars, not proven on an IS 500, and the black scanner needs an extra setting to hear these computers. There is no code to send them yet.
   const LATER = [
     { name: 'Tire pressure and temperature, each wheel', why: 'The Maddox gave N/A for all four.', request: '22 1005 and 22 1004 at 750, sub-address 2A', logged: '33 to 35 psi and 70 to 77 °F in a 2024 IS log' },
     { name: 'Distance since the oil change reminder was reset', why: 'Service history the Maddox does not show.', request: '21 41 at 7C0', logged: '300 to 2,700 miles' },

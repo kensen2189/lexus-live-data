@@ -22,8 +22,9 @@
     const all = clean(lines).filter(l => !/^7F..78$/.test(l)); // 78 = "still working", the real answer follows
     const size = all.find(l => /^[0-9A-F]{3}$/.test(l)), frames = all.filter(l => /^[0-9A-F]:([0-9A-F]{2})+$/.test(l));
     if (size && frames.length) {
-      const n = parseInt(size, 16), b = split(frames.map(f => f.slice(2)).join(''));
-      return { bytes: n === 27 ? b : b.slice(0, n), cut: b.length < n || n === 27 }; // the black clone says 27 when the answer is longer, so keep all it printed
+      let k = 0; while (k < frames.length && parseInt(frames[k][0], 16) === k % 16) k++; // a missing or swapped piece makes everything after it untrustworthy
+      const n = parseInt(size, 16), b = split(frames.slice(0, k).map(f => f.slice(2)).join(''));
+      return { bytes: n === 27 ? b : b.slice(0, n), cut: k < frames.length || b.length < n || n === 27 }; // the black clone says 27 when the answer is longer, so keep all it printed
     }
     const one = all.find(l => /^([0-9A-F]{2})+$/.test(l));
     return { bytes: one ? split(one) : [], cut: false };
@@ -149,16 +150,18 @@
     /** One Lexus-only read. Asks for the speed first and stops unless the car is standing still. */
     async trial(t) {
       const s = await this.ask('7E0', '010D');
-      if (s.bytes[0] !== 0x41 || s.bytes[2] !== 0) throw new Error('Stopped: this needs the car parked, and its speed isn’t reading 0.');
+      if (s.bytes[0] !== 0x41 || s.bytes[1] !== 0x0D || s.bytes[2] !== 0) throw new Error('Stopped: this needs the car parked, and its speed isn’t reading 0.');
       const r = await this.ask(t.address, t.request, 5000), hex = r.bytes.map(b => b.toString(16).toUpperCase().padStart(2, '0')).join(' ');
       if (r.silent) return { state: 'silent', hex };
       if (r.refused !== null) return { state: 'refused', reason: r.reason, hex };
       const echo = split(t.request); // the answer starts with the request, with 40 added to its first byte
       if (r.bytes[0] !== echo[0] + 0x40 || r.bytes[1] !== echo[1]) return { state: 'odd', hex };
-      const d = r.bytes.slice(2);
+      // The whole reply has to be there before any of it is shown as a reading. The raw bytes are kept either way.
+      if (r.bytes.length < t.bytes) return { state: 'cut', cut: true, got: r.bytes.length, hex };
+      const d = r.bytes.slice(2, t.bytes);
       let rows; try { rows = t.read(d); } catch (e) { rows = []; }
       const broken = !rows.length || rows.some(x => x.value === undefined || Number.isNaN(x.value));
-      return { state: broken ? 'odd' : rows.some(x => x.bad) ? 'doubt' : 'answered', rows: broken ? [] : rows, cut: r.cut, hex };
+      return { state: broken ? 'odd' : rows.some(x => x.bad) ? 'doubt' : 'answered', rows: broken ? [] : rows, cut: false, hex };
     }
   }
 
@@ -239,10 +242,10 @@
       if (/^06A[2-9]$/.test(c)) return this.long('46' + c.slice(2) + '0B2400000000FFFF' + c.slice(2) + '0C2400000000FFFF');
       const l = LOGGED[this.to + ' ' + c]; return l ? this.long(l) : 'NO DATA';
     }
-    /** Prints long answers the way the black clone does: in pieces, and never more than 27 bytes. */
+    /** Prints long answers the way the black clone does: in pieces, saying 27 bytes when there are more, and never more than 34. */
     long(h) {
       if (h.length <= 14) return h;
-      const n = Math.min(27, h.length / 2); h = h.slice(0, n * 2);
+      const n = Math.min(27, h.length / 2); h = h.slice(0, 68);
       const out = [n.toString(16).toUpperCase().padStart(3, '0'), '0:' + h.slice(0, 12)];
       for (let i = 12, k = 1; i < h.length; i += 14, k++) out.push((k % 16).toString(16).toUpperCase() + ':' + h.slice(i, i + 14).padEnd(14, '0'));
       return out.join('\r');
