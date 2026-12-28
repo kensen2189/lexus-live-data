@@ -4,12 +4,19 @@
 
   /** The car is read-only. This lists what may be sent and refuses everything else, whatever the page asks for. */
   class Guard {
-    constructor(trials) { this.trials = trials.filter(t => t.approved).map(t => t.address + ' ' + t.request); }
+    constructor(trials) {
+      const ok = trials.filter(t => t.approved); this.trials = ok.map(t => t.address + ' ' + t.request);
+      // Lexus-only requests may only use the two read services: 21 and 22. Writing is a different service (2E, 3B).
+      if (ok.some(t => !/^(21[0-9A-F]{2}|22[0-9A-F]{4})$/.test(t.request))) throw new Error('A Lexus-only request on the list is not a read');
+      // Settings inside the scanner that let it hear the other computers. Only for computers with an approved read.
+      this.routes = ok.filter(t => t.reply).flatMap(t => ['ATD', 'ATSH' + t.address, 'ATCRA' + t.reply, ...(t.ext ? ['ATCEA' + t.ext, 'ATTA' + t.ext] : [])]);
+    }
     allowed(command, address) {
       return /^AT(I|RV|DPN|E0|L0|S0|H0|AT1|SP[06]|SH7E[01])$/.test(command) // this scanner's own settings, lost when it is unplugged
         || /^01[0-9A-F]{2}$/.test(command)                                 // live data
         || /^(03|07|0A)$/.test(command)                                    // stored, pending and permanent codes
         || /^06[0-9A-F]{2}$/.test(command)                                 // self-test results
+        || this.routes.includes(command)
         || this.trials.includes(address + ' ' + command);                  // Lexus-only reads Ken has approved, each at its own address
     }
   }
@@ -88,6 +95,18 @@
         return { ...r, refused, reason: refused === null ? '' : REFUSED[refused] || 'reason ' + refused.toString(16), silent: !r.bytes.length };
       });
     }
+    /** One read from a computer other than the engine or transmission. Afterwards the scanner goes back to its normal settings, whatever happened. */
+    askOther(t) {
+      return this.run(async () => {
+        if (this.late) await this.settle();
+        try {
+          for (const c of ['ATSH' + t.address, 'ATCRA' + t.reply, ...(t.ext ? ['ATCEA' + t.ext, 'ATTA' + t.ext] : [])]) { this.address = ''; if (!(await this.raw(c, 2500)).some(l => /^OK$/i.test(l))) return { bytes: [], unable: c }; }
+          this.address = t.address;
+          const r = parse(await this.raw(t.request, 5000)), refused = r.bytes[0] === 0x7F ? r.bytes[2] : null;
+          return { ...r, refused, reason: refused === null ? '' : REFUSED[refused] || 'reason ' + refused.toString(16), silent: !r.bytes.length };
+        } finally { this.address = ''; if (!this.lost) { if (this.late) await this.settle(); await this.raw('ATD', 3000); await this.setup(); } }
+      });
+    }
     plugVolts() { return this.run(async () => { if (this.late) await this.settle(); const v = parseFloat((await this.raw('ATRV', 2000)).join('')); return v > 5 && v < 18 ? v : null; }); }
 
     /** Wakes the scanner and finds the car. Returns the set of standard requests the engine computer says it answers. */
@@ -151,14 +170,15 @@
     async trial(t) {
       const s = await this.ask('7E0', '010D');
       if (s.bytes[0] !== 0x41 || s.bytes[1] !== 0x0D || s.bytes[2] !== 0) throw new Error('Stopped: this needs the car parked, and its speed isn’t reading 0.');
-      const r = await this.ask(t.address, t.request, 5000), hex = r.bytes.map(b => b.toString(16).toUpperCase().padStart(2, '0')).join(' ');
+      const r = await (t.reply ? this.askOther(t) : this.ask(t.address, t.request, 5000)), hex = r.bytes.map(b => b.toString(16).toUpperCase().padStart(2, '0')).join(' ');
+      if (r.unable) return { state: 'unable', hex: r.unable };
       if (r.silent) return { state: 'silent', hex };
       if (r.refused !== null) return { state: 'refused', reason: r.reason, hex };
       const echo = split(t.request); // the answer starts with the request, with 40 added to its first byte
-      if (r.bytes[0] !== echo[0] + 0x40 || r.bytes[1] !== echo[1]) return { state: 'odd', hex };
+      if (r.bytes[0] !== echo[0] + 0x40 || echo.slice(1).some((x, i) => r.bytes[i + 1] !== x)) return { state: 'odd', hex };
       // The whole reply has to be there before any of it is shown as a reading. The raw bytes are kept either way.
       if (r.bytes.length < t.bytes) return { state: 'cut', cut: true, got: r.bytes.length, hex };
-      const d = r.bytes.slice(2, t.bytes);
+      const d = r.bytes.slice(echo.length, t.bytes);
       let rows; try { rows = t.read(d); } catch (e) { rows = []; }
       const broken = !rows.length || rows.some(x => x.value === undefined || Number.isNaN(x.value));
       return { state: broken ? 'odd' : rows.some(x => x.bad) ? 'doubt' : 'answered', rows: broken ? [] : rows, cut: false, hex };
@@ -211,7 +231,8 @@
   }
 
   // Pretend car. Standard readings are made up. The Lexus-only replies are ones logged from other IS cars (OBDb, CC BY-SA 4.0).
-  const LOGGED = { '7E0 21C1': '61C1555345333023203255524753450880417A0100', '7E1 2182': '61825C80', '7E0 2151': '6151000002AE0103FF804973734444081E181401E300167EA38D938193804C0000', '7E0 2137': '61376968827D7FA07FA807AD006F2917008400', '7E0 2125': '61250000008000020400', '7E0 2145': '614501000000000001000000000102380000AE0080' };
+  const LOGGED = { '7E0 21C1': '61C1555345333023203255524753450880417A0100', '7E1 2182': '61825C80', '7E0 2151': '6151000002AE0103FF804973734444081E181401E300167EA38D938193804C0000', '7E0 2137': '61376968827D7FA07FA807AD006F2917008400', '7E0 2125': '61250000008000020400', '7E0 2145': '614501000000000001000000000102380000AE0080', '7E0 2141': '61412E6829522500002BED295225762522000E09AC',
+    '7C0 2113': '611386', '7C0 2141': '614114', '7C0 2129': '612940', '7C4 2121': '61217C', '7C4 214B': '614B9D', '7C4 2153': '61534D', '7B0 221006': '6210066A00', '750 222021': '6220210301040200', '750 221005': '62100500A100A300A3009E0000', '750 221004': '6210043D3D3D3E00' };
   class Demo {
     constructor() { this.start = Date.now(); this.running = true; }
     async open() {}

@@ -80,7 +80,7 @@
         el('h2', {}, 'Where we are'), el('ul.list', {},
           step('Scan every system with the Maddox', 'The Maddox knows how to reach all the modules. The black scanner doesn’t.', FIRST ? 'Done' : 'Kept private'),
           step('Mass scan with the black scanner', 'Everything the engine computer lists, with the key on, just started and at warm idle.', done('off') && done('warm') ? 'Done' : 'Next'),
-          step('Lexus-only reads', V.TRIALS.length + ' requests that answered on logged 2023 to 2025 IS cars. Each one waits for Ken’s OK.', approved ? 'Approved' : 'Needs your OK'),
+          step('Lexus-only reads', V.TRIALS.filter(t => t.approved).length + ' are approved and unlocked. ' + V.TRIALS.filter(t => !t.approved).length + ' more wait for Ken’s OK. A mass scan reads the approved ones too.', approved ? 'Unlocked' : 'Needs your OK'),
           step('Record a normal drive', 'Standard readings only. Start it parked and leave the phone alone.', 'Later'),
           step('Give KDT a Lexus button', 'Only with readings proven on this car.', 'Later')),
         FIRST && [el('h2', {}, 'What the Maddox found'), el('p.dim', {}, FIRST.when + '. ' + FIRST.how + '.'),
@@ -116,13 +116,14 @@
     },
     more() {
       const have = id => S.has.has(byId[id].request);
+      const waiting = V.TRIALS.some(t => !t.approved), ready = t => S.demo || t.approved;
+      const group = ok => el('ul.list', {}, V.TRIALS.filter(t => t.approved === ok).map(t => { const r = S.trials[t.id];
+        return el('li', {}, el('b', {}, t.name), el('span.tag.' + (ok ? 'ok' : 'warn'), {}, ok ? 'Approved' : 'Needs your OK'), el('p', {}, t.why), el('p', {}, 'How we check it: ' + t.check), el('p', {}, el('code', {}, t.request + ' at ' + t.address), '. Logged IS cars gave: ' + t.logged + '.'),
+          r && el('p', {}, outcome(r)), S.scanner && ready(t) && el('.row', {}, el('button', { disabled: !!S.busy, onclick: () => exclusive('trial', async sc => { S.trials[t.id] = await sc.trial(t); }) }, S.demo ? 'Try on the demo car' : 'Read it'))); }));
       return [el('h1', {}, 'More data'), el('p', {}, 'Requests the Maddox can’t send. They come from a public log of other Lexus IS cars. One of those cars names itself USE30 2URGSE with 8 cylinders, which is the IS 500.'),
-        el('h2', {}, 'Waiting for your OK'), el('p.dim', {}, 'The scanner code refuses these until Ken approves them. They only read, one at a time, with the car parked.'),
-        el('ul.list', {}, V.TRIALS.map(t => { const r = S.trials[t.id], on = S.scanner && (S.demo || t.approved);
-          return el('li', {}, el('b', {}, t.name), el('span.tag.' + (t.approved ? 'ok' : 'warn'), {}, t.approved ? 'Approved' : 'Needs your OK'), el('p', {}, t.why), el('p', {}, 'How we check it: ' + t.check), el('p', {}, el('code', {}, t.request + ' at ' + t.address), '. Logged IS cars gave: ' + t.logged + '.'),
-            r && el('p', {}, outcome(r)), on && el('.row', {}, el('button', { disabled: !!S.busy, onclick: () => exclusive('trial', async sc => { S.trials[t.id] = await sc.trial(t); }) }, S.demo ? 'Try on the demo car' : 'Read it'))); })),
-        el('h2', {}, 'After that'), el('p.dim', {}, 'These sit in other computers. The black scanner needs an extra setting to hear them, so the site can’t send them yet.'),
-        el('ul.list', {}, V.LATER.map(t => el('li', {}, el('b', {}, t.name), el('span.tag.dim', {}, 'Later'), el('p', {}, t.why), el('p', {}, el('code', {}, t.request), '. Logged: ' + t.logged + '.')))),
+        S.scanner && el('.row', {}, el('button.go', { disabled: !!S.busy, onclick: () => exclusive('trial', async sc => { for (const t of V.TRIALS.filter(ready)) { try { S.trials[t.id] = await sc.trial(t); } catch (e) { if (sc.lost || /^Stopped/.test(e.message)) throw e; S.trials[t.id] = { state: 'silent', hex: '' }; } draw(); } }) }, S.busy === 'trial' ? 'Reading' : 'Read all approved')),
+        el('h2', {}, 'Approved'), el('p.dim', {}, 'Ken approved these on Dec 27. They only read, one at a time, with the car parked. None has been proven on this car yet.'), group(true),
+        waiting && [el('h2', {}, 'Waiting for your OK'), el('p.dim', {}, 'The scanner code refuses these until Ken approves them. Most sit in other computers, so the scanner has to change its own settings to hear them. Nothing in the car changes.'), group(false)],
         el('h2', {}, 'Standard readings'), el('p.dim', {}, (FIRST ? 'The Maddox column is what it showed on Dec 26. ' : '') + 'The black scanner column fills in when you connect.'),
         el('.wide', {}, el('table', {}, el('thead', {}, el('tr', {}, ['Reading', ...(FIRST ? ['Maddox'] : []), 'Black scanner'].map(h => el('th', {}, h)))), el('tbody', {}, V.STANDARD.map(r => el('tr', {}, el('td', {}, r.name), FIRST && el('td', {}, FIRST.readings.includes(r.id) ? 'Shown' : 'Not seen'), el('td', {}, !S.scanner || S.demo ? 'Not tried' : have(r.id) ? 'Offered' : 'Not offered')))))),
         el('p.dim', {}, 'Request data: ', el('a', { href: V.source.url }, V.source.name), ', ' + V.source.license + '.')];
@@ -132,7 +133,7 @@
       return [el('h1', {}, 'Logs'), el('p', {}, 'Saved in this browser only. Nothing is uploaded. Download a file and attach it in the Claude app. The VIN is never asked for.'), box];
     },
   };
-  const outcome = r => ({ cut: 'The scanner only passed on ' + r.got + ' bytes of the reply, so no reading is shown. Raw: ' + r.hex + '.', silent: 'No answer. That means unknown, not broken.', refused: 'The car said no: ' + r.reason + '.', odd: 'It answered, but not in the expected form. Raw: ' + r.hex })[r.state] || (r.state === 'doubt' ? 'It answered, but this doesn’t look right, so don’t trust it: ' : 'Answered: ') + r.rows.map(x => x.name + ' ' + (typeof x.value === 'number' ? x.value.toFixed(x.decimals || 0) : x.value) + (x.unit ? ' ' + x.unit : '')).join(', ') + '.';
+  const outcome = r => ({ unable: 'This scanner doesn’t know the setting ' + r.hex + ', so it can’t reach that computer.', cut: 'The scanner only passed on ' + r.got + ' bytes of the reply, so no reading is shown. Raw: ' + r.hex + '.', silent: 'No answer. That means unknown, not broken.', refused: 'The car said no: ' + r.reason + '.', odd: 'It answered, but not in the expected form. Raw: ' + r.hex })[r.state] || (r.state === 'doubt' ? 'It answered, but this doesn’t look right, so don’t trust it: ' : 'Answered: ') + r.rows.map(x => x.name + ' ' + (typeof x.value === 'number' ? x.value.toFixed(x.decimals || 0) : x.value) + (x.unit ? ' ' + x.unit : '')).join(', ') + '.';
   const known = c => { const got = Object.values(c).flatMap(k => Object.values(k).flatMap(x => x ? x.list : [])); return V.KNOWN.filter(k => k.codes.some(x => got.includes(x))).map(k => el('p.tag.warn', {}, 'This matches bulletin ' + k.id + '. Show it to the dealer before any work.')); };
   const codeTable = c => el('.wide', {}, el('table', {}, el('thead', {}, el('tr', {}, ['Computer', 'Stored', 'Pending', 'Permanent'].map(h => el('th', {}, h)))), el('tbody', {}, Object.entries(c).map(([n, k]) => el('tr', {}, el('td', {}, n), ['Stored', 'Pending', 'Permanent'].map(x => el('td', {}, !k[x] ? 'No answer (unknown)' : (k[x].list.join(', ') || 'None') + (k[x].cut ? ' (list cut short)' : ''))))))));
 
