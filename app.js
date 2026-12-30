@@ -80,7 +80,7 @@
         el('h2', {}, 'Where we are'), el('ul.list', {},
           step('Scan every system with the Maddox', 'The Maddox knows how to reach all the modules. The black scanner doesn’t.', FIRST ? 'Done' : 'Kept private'),
           step('Mass scan with the black scanner', 'Everything the engine computer lists, with the key on, just started and at warm idle.', done('off') && done('warm') ? 'Done' : 'Next'),
-          step('Lexus-only reads', V.TRIALS.filter(t => t.approved).length + ' are approved and unlocked. ' + V.TRIALS.filter(t => !t.approved).length + ' more wait for Ken’s OK. A mass scan reads the approved ones too.', approved ? 'Unlocked' : 'Needs your OK'),
+          step('Lexus-only reads', V.TRIALS.filter(t => t.approved).length + ' are approved and unlocked.' + (V.TRIALS.some(t => !t.approved) ? ' ' + V.TRIALS.filter(t => !t.approved).length + ' more wait for Ken’s OK.' : '') + ' A mass scan reads the approved ones too.', approved ? 'Unlocked' : 'Needs your OK'),
           step('Record a normal drive', 'Standard readings only. Start it parked and leave the phone alone.', 'Later'),
           step('Give KDT a Lexus button', 'Only with readings proven on this car.', 'Later')),
         FIRST && [el('h2', {}, 'What the Maddox found'), el('p.dim', {}, FIRST.when + '. ' + FIRST.how + '.'),
@@ -122,7 +122,7 @@
           r && el('p', {}, outcome(r)), S.scanner && ready(t) && el('.row', {}, el('button', { disabled: !!S.busy, onclick: () => exclusive('trial', async sc => { S.trials[t.id] = await sc.trial(t); }) }, S.demo ? 'Try on the demo car' : 'Read it'))); }));
       return [el('h1', {}, 'More data'), el('p', {}, 'Requests the Maddox can’t send. They come from a public log of other Lexus IS cars. One of those cars names itself USE30 2URGSE with 8 cylinders, which is the IS 500.'),
         S.scanner && el('.row', {}, el('button.go', { disabled: !!S.busy, onclick: () => exclusive('trial', async sc => { for (const t of V.TRIALS.filter(ready)) { try { S.trials[t.id] = await sc.trial(t); } catch (e) { if (sc.lost || /^Stopped/.test(e.message)) throw e; S.trials[t.id] = { state: 'silent', hex: '' }; } draw(); } }) }, S.busy === 'trial' ? 'Reading' : 'Read all approved')),
-        el('h2', {}, 'Approved'), el('p.dim', {}, 'Ken approved these on Dec 27. They only read, one at a time, with the car parked. None has been proven on this car yet.'), group(true),
+        el('h2', {}, 'Approved'), el('p.dim', {}, 'Ken approved these on Dec 27 and 29. They only read, one at a time, with the car parked. None has been proven on this car yet. For the tires, brakes, A/C and dash, the scanner changes its own settings and then resets them. Nothing in the car changes.'), group(true),
         waiting && [el('h2', {}, 'Waiting for your OK'), el('p.dim', {}, 'The scanner code refuses these until Ken approves them. Most sit in other computers, so the scanner has to change its own settings to hear them. Nothing in the car changes.'), group(false)],
         el('h2', {}, 'Standard readings'), el('p.dim', {}, (FIRST ? 'The Maddox column is what it showed on Dec 26. ' : '') + 'The black scanner column fills in when you connect.'),
         el('.wide', {}, el('table', {}, el('thead', {}, el('tr', {}, ['Reading', ...(FIRST ? ['Maddox'] : []), 'Black scanner'].map(h => el('th', {}, h)))), el('tbody', {}, V.STANDARD.map(r => el('tr', {}, el('td', {}, r.name), FIRST && el('td', {}, FIRST.readings.includes(r.id) ? 'Shown' : 'Not seen'), el('td', {}, !S.scanner || S.demo ? 'Not tried' : have(r.id) ? 'Offered' : 'Not offered')))))),
